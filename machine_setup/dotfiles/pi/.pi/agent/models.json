@@ -6,6 +6,11 @@
       "apiKey": "llama",
       "models": [
         { 
+		"id": "qwen4-35B-A3B",
+		"name": "qwen4-35B-A3B (remote)",
+		"contextWindow": 160000
+       	},
+        { 
 		"id": "qwen3.8-27b",
 		"name": "qwen3.8-27b (remote)",
 		"contextWindow": 78000

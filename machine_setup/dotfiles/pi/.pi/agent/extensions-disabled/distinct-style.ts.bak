@@ -1,0 +1,201 @@
+/**
+ * distinct-style.ts — TUI styling tweaks for pi:
+ *
+ * 1. Thinking asides: model thinking blocks are rendered through a markdown
+ *    blockquote, giving them a "│ " left rail plus the dimmer mdQuote color
+ *    and italic style — visually subordinate to normal assistant text.
+ *
+ * 2. Boxed tool shells: every built-in tool is re-registered (execution fully
+ *    delegated to the original) with renderShell: "self" and a custom shell
+ *    that draws an explicit box outline around call/result content, with a
+ *    status-colored border (accent = pending, success = done, error = failed).
+ */
+
+import {
+	createBashTool,
+	createEditTool,
+	createFindTool,
+	createGrepTool,
+	createLsTool,
+	createPowerShellTool,
+	createReadTool,
+	createWriteTool,
+} from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
+
+// ---------------------------------------------------------------------------
+// 1. Thinking asides
+// ---------------------------------------------------------------------------
+
+/**
+ * Prefix every line with "> " so the Markdown renderer draws a blockquote
+ * (mdQuote color + italic + "│ " left border). Empty lines become ">" to keep
+ * the quote contiguous across paragraphs. Pure function of the current full
+ * text, so it is safe to re-run on every streaming update (no state).
+ */
+function thinkingAside(markdown: string): string {
+	return markdown.split("\n").map((line) => (line.length > 0 ? `> ${line}` : ">")).join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// 2. Boxed tool shell
+// ---------------------------------------------------------------------------
+
+/** Below this width the box is dropped and plain lines are rendered instead. */
+const MIN_BOX_WIDTH = 12;
+
+class ToolBox implements Component {
+	constructor(
+		private readonly title: string,
+		private readonly borderStyle: (text: string) => string,
+		private readonly bodyLines: (innerWidth: number) => string[],
+	) {}
+
+	invalidate(): void {}
+
+	render(width: number): string[] {
+		const inner = width - 4; // "│ " prefix + " │" suffix
+		if (width < MIN_BOX_WIDTH || inner <= 0) {
+			return [this.title, ...this.bodyLines(Math.max(1, width))];
+		}
+
+		const padTo = (line: string, w: number): string => {
+			const cut = truncateToWidth(line, w);
+			const gap = w - visibleWidth(cut);
+			return gap > 0 ? `${cut}${" ".repeat(gap)}` : cut;
+		};
+
+		const lines: string[] = [];
+		// Top row layout: "┌─" + title area (inner+1) + "┐" == width.
+		const topArea = inner + 1;
+		const titleCut = truncateToWidth(this.title, topArea);
+		lines.push(this.borderStyle(`┌─${titleCut}${"─".repeat(topArea - visibleWidth(titleCut))}┐`));
+
+		for (const raw of this.bodyLines(inner)) {
+			for (const wrapped of wrapTextWithAnsi(raw, inner)) {
+				lines.push(`${this.borderStyle("│ ")}${padTo(wrapped, inner)}${this.borderStyle(" │")}`);
+			}
+		}
+
+		lines.push(this.borderStyle(`└${"─".repeat(width - 2)}┘`));
+		return lines;
+	}
+}
+
+type OriginalTool = {
+	name: string;
+	label: string;
+	description: string;
+	parameters: unknown;
+	execute(
+		toolCallId: string,
+		params: never,
+		signal?: AbortSignal,
+		onUpdate?: (partial: AgentToolResult<any>) => void,
+	): Promise<AgentToolResult<any>>;
+};
+
+/**
+ * Re-register a built-in tool with the same identity and behavior but a boxed
+ * self-rendered shell. Spreading `original` preserves promptSnippet,
+ * promptGuidelines, executionMode, etc., so system-prompt contributions are
+ * unchanged.
+ */
+function registerBoxedTool(
+	pi: ExtensionAPI,
+	original: OriginalTool,
+	summarize: (args: Record<string, unknown>) => string,
+): void {
+	const callTitle = (theme: Theme, args: unknown): string =>
+		`${theme.fg("accent", theme.bold(`${original.label} `))}${theme.fg("dim", summarize(args as Record<string, unknown>))}`;
+
+	const resultBody = (
+		result: AgentToolResult<any>,
+		isPartial: boolean,
+		isError: boolean,
+		expanded: boolean,
+		theme: Theme,
+	): ((innerWidth: number) => string[]) => {
+		if (isPartial) return () => [theme.fg("warning", "running…")];
+
+		const textPart = result.content.find((part): part is { type: "text"; text: string } => part.type === "text");
+		const output = textPart?.text ?? "";
+		if (!output.trim()) {
+			return () => [theme.fg(isError ? "error" : "muted", isError ? "failed" : "(no output)")];
+		}
+
+		const outLines = output.split("\n");
+		const limit = expanded ? 20 : 3;
+		const lines: string[] = [];
+		for (const line of outLines.slice(0, limit)) {
+			lines.push(theme.fg(isError && lines.length === 0 && line.trim() ? "error" : "dim", line));
+		}
+		if (outLines.length > limit) {
+			lines.push(theme.fg("muted", `… ${outLines.length - limit} more lines`));
+		}
+		return () => lines;
+	};
+
+	pi.registerTool({
+		...original,
+		renderShell: "self",
+		execute(toolCallId, params, signal, onUpdate) {
+			return original.execute(toolCallId, params as never, signal, onUpdate);
+		},
+		renderCall(args, theme) {
+			return new ToolBox(callTitle(theme, args), (t) => theme.fg("borderMuted", t), () => []);
+		},
+		renderResult(result, { expanded, isPartial }, theme, ctx) {
+			const isError = ctx.isError;
+			const borderStyle = (t: string) => theme.fg(isError ? "error" : isPartial ? "warning" : "success", t);
+			return new ToolBox(callTitle(theme, ctx.args), borderStyle, resultBody(result, isPartial, isError, expanded, theme));
+		},
+	} as ToolDefinition);
+}
+
+// ---------------------------------------------------------------------------
+// Extension entry point
+// ---------------------------------------------------------------------------
+
+export default function (pi: ExtensionAPI) {
+	// Thinking blocks render through the Markdown component; only touch the
+	// assistant-thinking stream so user/assistant text is untouched.
+	pi.registerMarkdownTransformer((markdown, ctx) => (ctx.messageType === "assistant-thinking" ? thinkingAside(markdown) : markdown));
+
+	const cwd = process.cwd();
+
+	registerBoxedTool(pi, createBashTool(cwd), (a) => `$ ${String(a.command ?? "")}`);
+	registerBoxedTool(pi, createPowerShellTool(cwd), (a) => `PS> ${String(a.command ?? "")}`);
+	registerBoxedTool(
+		pi,
+		createReadTool(cwd),
+		(a) => {
+			const extra = [a.offset ? `offset=${a.offset}` : undefined, a.limit ? `limit=${a.limit}` : undefined]
+				.filter(Boolean)
+				.join(", ");
+			return `${String(a.path ?? "")}${extra ? ` (${extra})` : ""}`;
+		},
+	);
+	registerBoxedTool(pi, createWriteTool(cwd), (a) => {
+		const lines = typeof a.content === "string" ? a.content.split("\n").length : 0;
+		return `${String(a.path ?? "")} (${lines} lines)`;
+	});
+	registerBoxedTool(
+		pi,
+		createEditTool(cwd),
+		(a) => {
+			const edits = Array.isArray(a.edits) ? a.edits.length : 0;
+			return `${String(a.path ?? "")}${edits > 1 ? ` (${edits} edits)` : ""}`;
+		},
+	);
+	registerBoxedTool(pi, createGrepTool(cwd), (a) => {
+		const where = a.path != null && String(a.path) !== "." ? ` in ${String(a.path)}` : "";
+		return `${String(a.pattern ?? "")}${where}`;
+	});
+	registerBoxedTool(pi, createFindTool(cwd), (a) => {
+		const where = a.path != null && String(a.path) !== "." ? ` in ${String(a.path)}` : "";
+		return `${String(a.pattern ?? "")}${where}`;
+	});
+	registerBoxedTool(pi, createLsTool(cwd), (a) => String(a.path ?? ""));
+}

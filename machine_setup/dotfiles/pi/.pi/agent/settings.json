@@ -15,12 +15,16 @@
     "npm:pi-token-speed",
     "npm:pi-web-access"
   ],
-  "lastChangelogVersion": "0.85.1",
+  "lastChangelogVersion": "1.8.0",
   "defaultProvider": "llama-cpp-fedora",
   "defaultModel": "qwen3.8-27b",
   "tokenSpeed": {
     "display": "full",
     "countStrategy": "direct",
     "endTpsBehavior": "average"
+  },
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "46.1.1",
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
   }
 }
