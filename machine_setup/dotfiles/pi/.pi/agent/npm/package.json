@@ -2,7 +2,6 @@
   "name": "pi-extensions",
   "private": true,
   "dependencies": {
-    "@gotgenes/pi-permission-system": "^46.1.1",
     "@hypabolic/pi-hypa": "^1.2.0",
     "@juicesharp/rpiv-todo": "^2.16.0",
     "@piotr-oles/pi-reflag": "^1.2.0",

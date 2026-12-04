@@ -11,13 +11,12 @@
   "packages": [
     "npm:@hypabolic/pi-hypa",
     "npm:@juicesharp/rpiv-todo",
-    "npm:@gotgenes/pi-permission-system",
     "npm:pi-token-speed",
     "npm:pi-web-access"
   ],
   "lastChangelogVersion": "1.8.0",
   "defaultProvider": "llama-cpp-fedora",
-  "defaultModel": "qwen3.8-27b",
+  "defaultModel": "qwen4-35B-A3B",
   "tokenSpeed": {
     "display": "full",
     "countStrategy": "direct",
