@@ -20,7 +20,7 @@ Anti-patterns: never delegate a one-line fix to `coder`; never do 500-line web r
 
 ## Mode selection
 - Chain (steps passing {previous}) when step N consumes N-1's output; pass plans verbatim between steps — no re-summarizing. Treat a multi-step chain as ONE delegated unit: plan all steps before dispatching, one todo per step (mark completed only when its report returns and is consumed), never interleave inline work between steps.
-- Parallel mode (`tasks`) is disabled in this environment; even if ever enabled, sequential is correct here — the local llama.cpp backend serves one inference at a time, so concurrent subagents only queue and thrash. Run independent tasks as separate single/chain calls, strictly one at a time.
+- The subagent tool supports two shapes only: single `{ agent, task }` and chain `{ chain: [{ agent, task }] }` (chain steps may embed `{previous}`, substituted with the prior step's final text). There is no parallel/tasks mode — the local llama.cpp backend serves one inference at a time, so concurrent subagents would only queue and thrash. Run independent tasks as separate single/chain calls, strictly one at a time.
 - Multiple research questions → ONE researcher call with all questions in its task text (its `queries` array already batches multi-angle search); do not fan out to several researchers.
 
 ## Verification protocol
@@ -41,14 +41,14 @@ Anti-patterns: never delegate a one-line fix to `coder`; never do 500-line web r
 - hypa by default in the main window (hypa_read/hypa_grep/hypa_shell for exploratory commands); raw reads reserved for files about to be edited or when quoting exact error strings.
 - Subagent reports are the only return path — don't re-read the same files "to double check" unless a report is internally inconsistent.
 - One task per session: /new when switching tasks; the todo list carries the anchor across resets.
-- Delegations log: the subagent tool auto-appends one JSONL line per delegation ({ts, mode, agents, taskHash, status, durationMs}) to ~/.local/state/pi-agent/delegations.log — no manual entries (and never hand-edit it to look busier); weekly review = `jq -r` / awk over those fields.
+- Delegations log: the subagent tool auto-appends one JSONL line per delegation ({ts, mode, agents, taskHash, status, durationMs, sessionFile}) to ~/.local/state/pi-agent/delegations.log — `sessionFile` is the child session's JSONL path: replay/resume any delegation from it instead of re-running blindly. No manual entries (and never hand-edit it to look busier); weekly review = `jq -r` / awk over those fields.
 
 ## Delegation brief standard
 Every subagent task states: (1) Goal — one sentence; (2) Constraints — files/versions/envs that matter + out-of-scope items; (3) Done-criteria — observable condition that counts as finished. If I can't write the done-criteria, don't delegate it yet. Trivial lookups exempt.
-Example brief for a `coder` call (spans schema + test across two files, so delegated rather than inline):
-  Goal — make extensions/subagent/index.ts enforce the parallel kill-switch and prove it in its test.
+Example brief for a `coder` call (spans schema + orchestration across two files, so delegated rather than inline):
+  Goal — make extensions/subagent/index.ts resolve the child model as frontmatter → SUBAGENT_MODEL → settings default and prove it in its test.
   Constraints — touch only those two files; do not change AGENTS.md or any other extension.
-  Done-criteria — `node test.mjs` exits 0, prints "SCHEMA PROPS" with no "tasks" entry when SUBAGENT_PARALLEL is unset, and a tasks[] call returns isError.
+  Done-criteria — `node test.mjs` exits 0, prints "MODEL RESOLUTION" showing the frontmatter value when set, the SUBAGENT_MODEL value when not, and a clear fail-fast error naming the bad source when neither resolves.
 
 ## Guardrails (always)
 - Be concise: communicate directly, omit filler; prefer short explanations with clear rationale.

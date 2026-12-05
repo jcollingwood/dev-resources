@@ -53,14 +53,28 @@ pi.registerTool({
   label: "Delegate to subagent",
   description: <capability-led text; dynamic "Available agents:" line built from live
     discovery, same pattern as current index.ts line 77-78 minus parallel>,
-  schema: Type.Union([          // pseudocode; real registration uses TypeBox per step 7
-    Type.Object({ agent: Type.String(), task: Type.String(), maxTurns: Type.Optional(Type.Number()) }),
-    Type.Object({ chain: Type.Array(Type.Object({ agent: Type.String(), task: Type.String(), maxTurns: Type.Optional(Type.Number()) })) })
-  ])
+  parameters: Type.Object({      // FLAT all-optional schema — see field finding below
+    agent: Type.Optional(Type.String()), task: Type.Optional(Type.String()),
+    chain: Type.Optional(Type.Array(ChainStep)), maxTurns: Type.Optional(Type.Number()),
+    feature: Type.Optional(Type.String()),
+  })
 })
 ```
 
 (chain steps carry the `{previous}` placeholder, substituted by the orchestrator.)
+
+**Field finding (2026-12-04, post-implementation):** the originally planned `Type.Union` schema
+broke argument passing in production — every call arrived at `execute()` with `{}` and pi-schema
+reported `agent: missing / task: missing`. Reverted to the old extension's proven flat
+all-optional `Type.Object` shape with shape validation (`{agent,task}` XOR `{chain:[...]}`) in
+`execute()`, which returns isError for invalid combinations — consistent with the docs' guidance
+to check constraints the schema can't express (extensions.md:172-186). Do not reintroduce unions
+tool schemas without an e2e test first.
+
+**Field finding 2 (2026-12-05):** returning a hand-summed `usage` object on a tool result crashed
+the TUI footer (`usage.cost.total` read unguarded in usage-totals). Rule: a tool-result `usage`
+must be a COMPLETE pi-ai `Usage` (numeric token fields + nested `cost` object) or omitted entirely;
+`sumUsage` now validates the full shape on every source and returns undefined otherwise.
 
 - `{previous}` substitution: same regex as current `index.ts` line 248 (`step.task.replace(/\{previous\}/g, previousOutput)`), where `previousOutput` = final assistant text of step N-1.
 - Depth gate: keep. Read `PI_SUBAGENT_DEPTH` (default 0); register the tool only when `depth < PI_SUBAGENT_MAX_DEPTH` (default 1). Children get `PI_SUBAGENT_DEPTH = depth+1` via env for the duration of the child call, restored after (in-process: set/restore around the call in a `try/finally`). **The tool MUST be registered with `executionMode: "sequential"`** (extensions.md:979, :2209, :2322): sibling tool calls from one assistant message execute concurrently by default, which would race the process-global env var and let a grandchild see depth 0 — unbounded recursion against a one-inference backend. Belt-and-braces: also hold an in-module mutex around the set/restore window.
@@ -178,7 +192,7 @@ Archive rule (append to the resume rule): a feature folder moves to `archive/` O
 `~/.pi/agent/AGENTS.md` (mirror at `machine_setup/dotfiles/pi/.pi/agent/AGENTS.md`):
 
 - **Keep as-is**: routing table, inline-vs-delegate thresholds, verification protocol, failure/ambiguity protocol, guardrails. These are behaviorally validated and independent of the extension internals.
-- **Rewrite "Mode selection"**: delete the parallel kill-switch paragraph (parallel no longer exists); keep chain-as-one-unit + `{previous}` + strictly-sequential-branches rules; update the tool-schema examples to the new union (`Type.Union`) shape.
+- **Rewrite "Mode selection"**: delete the parallel kill-switch paragraph (parallel no longer exists); keep chain-as-one-unit + `{previous}` + strictly-sequential-branches rules; update the tool-schema examples to the new flat single/chain shape (see Field finding — NOT a Type.Union).
 - **Rewrite "Context economy" delegations-log bullet**: same file/format, add the `sessionFile` field ("replay any delegation by resuming its session file — do not re-run blindly").
 - **Add "Handoff docs" section**: the session-start/session-end contract from Section 2 (≤15 lines), pointing at the feature-folder convention and the `feature` tool param.
 - **Update "Delegation brief standard" example**: the example references the old kill-switch test (`SUBAGENT_PARALLEL` unset); replace with an example matching the new schema.
@@ -232,7 +246,7 @@ Phase 1 — new extension (one commit-able unit)
 4. Write `extensions/subagent/agents.ts` → frontmatter discovery/parse (name, description, tools, optional `model`) from `agent/agents/*.md`; same live-discovery API surface the current `agents.ts` exports. Prerequisite for the tool description's dynamic agent list.
 5. Write `extensions/subagent/log.ts` → `logDelegation(mode, agents, taskText, status, durationMs, sessionFile?)` appending to `~/.local/state/pi-agent/delegations.log`. Keep the taskHash join rule from current `index.ts` lines 133–137.
 6. Write `extensions/subagent/child-tools.ts` → extension factory registering `surface_question` (appendEntry custom entry → parent `subscribe` detects it → parent calls `session.abort()` on the child — THE mechanism per §1) and `report_progress` (non-halting, ring-buffer feed; latest entry surfaced in the compact running line).
-7. Write `extensions/subagent/index.ts` → depth gate (skip registration when `PI_SUBAGENT_DEPTH >= PI_SUBAGENT_MAX_DEPTH`); register with `executionMode: "sequential"` + in-module mutex around the depth-env set/restore window; TypeBox schema via `Type.Union` of single/chain step objects (no `tasks[]`; confirm the validator accepts the union — extensions.md:94-96, :1608); model resolution frontmatter→`SUBAGENT_MODEL`→settings with fail-fast on unresolvable; child `cwd` = parent cwd (drives resource discovery, context files, session grouping — state explicitly); in-process child loop: try/catch around `createAgentSession` + `prompt()`, `session.dispose()` in `finally` (sdk.md example pattern), `logDelegation(..., "error")` on exception → resolved model + child-tools factory + auto-loaded user extensions per A4 → `subscribe()` bridge to `onUpdate` (counters, breadcrumbs, progress) → chain `{previous}` substitution (regex from current line 248) → combined `usage` on the tool result (extensions.md:2302) → stored-message cap in the result-details chokepoint (roadmap row 13 design) → question halt via custom-entry + parent `session.abort()` (behavior of current lines 292–307) → optional `feature` param appends result block to `docs/features/<slug>/TASKS.md` §Session log → `logDelegation` with `sessionFile`.
+7. Write `extensions/subagent/index.ts` → depth gate (skip registration when `PI_SUBAGENT_DEPTH >= PI_SUBAGENT_MAX_DEPTH`); register with `executionMode: "sequential"` + in-module mutex around the depth-env set/restore window; TypeBox flat all-optional schema, single/chain shapes validated in `execute()` (no `tasks[]`; the planned `Type.Union` failed in production — see Field finding under Section 1); model resolution frontmatter→`SUBAGENT_MODEL`→settings with fail-fast on unresolvable; child `cwd` = parent cwd (drives resource discovery, context files, session grouping — state explicitly); in-process child loop: try/catch around `createAgentSession` + `prompt()`, `session.dispose()` in `finally` (sdk.md example pattern), `logDelegation(..., "error")` on exception → resolved model + child-tools factory + auto-loaded user extensions per A4 → `subscribe()` bridge to `onUpdate` (counters, breadcrumbs, progress) → chain `{previous}` substitution (regex from current line 248) → combined `usage` on the tool result (extensions.md:2302) → stored-message cap in the result-details chokepoint (roadmap row 13 design) → question halt via custom-entry + parent `session.abort()` (behavior of current lines 292–307) → optional `feature` param appends result block to `docs/features/<slug>/TASKS.md` §Session log → `logDelegation` with `sessionFile`.
 8. Delete `spawn.ts`, `ui-relay.ts`, `results.ts`, `stream.ts`, `schema.ts`, `display.ts`, `types.ts`, `PLAN-permission-forwarding.md`; rewrite `README.md`. *Why: deletion only after the new index.ts exists keeps the tree loadable at every commit.*
 8b. Apply the schema-related AGENTS.md edits (step 14's first commit) in the SAME commit-able unit as Phase 1 — do not leave stale `tasks[]`/`SUBAGENT_PARALLEL` docs live after the schema changes.
 
@@ -246,7 +260,7 @@ Phase 1 verification:
 
 Phase 2 — prompts + convention (one commit-able unit)
 
-14. Edit `agent/AGENTS.md` + `~/.pi/agent/AGENTS.md` mirror per Section 3. **Split into two commits**: the schema-related edits (remove `tasks[]`/`SUBAGENT_PARALLEL` references, new union (`Type.Union`) example) land WITH Phase 1 — otherwise any session between commits reads stale schema docs and calls a dead mode; the remaining edits (Mode selection rewrite, Context-economy log bullet, Delegation-brief example, Handoff docs section) stay in Phase 2. Routing/verification/guardrails untouched. *Why: AGENTS.md is injected verbatim; stale schema references would mislead the model.*
+14. Edit `agent/AGENTS.md` + `~/.pi/agent/AGENTS.md` mirror per Section 3. **Split into two commits**: the schema-related edits (remove `tasks[]`/`SUBAGENT_PARALLEL` references, new flat single/chain shape) land WITH Phase 1 — otherwise any session between commits reads stale schema docs and calls a dead mode; the remaining edits (Mode selection rewrite, Context-economy log bullet, Delegation-brief example, Handoff docs section) stay in Phase 2. Routing/verification/guardrails untouched. *Why: AGENTS.md is injected verbatim; stale schema references would mislead the model.*
 15. Edit `prompts/plan-only.md` (one line) and `agents/designer.md` (handoff-doc duty); update `agents/README.md` with `model:` frontmatter doc.
 16. Create the convention templates as committed examples inside the dotfiles-managed skills dir OR a short `docs/convention.md` snippet embedded in AGENTS.md's Handoff section — decision: embed the two skeletons directly in AGENTS.md (≤20 lines total) rather than adding a file; *rationale: weak models read the injected prompt, not extra files; skeletons are short enough to inline.*
 
