@@ -35,3 +35,5 @@ A numbered sequence that a coder agent will execute verbatim, ordered so that de
 Each step must name the exact file, the exact region (line range or function), and state what to do such that no additional decisions are required during execution. Ambiguity you cannot resolve while reading should be called out explicitly as an "Open question" bullet under that step rather than silently guessed.
 
 Keep the plan concrete and executable verbatim by a pure-execution coder agent who receives nothing else besides your output. If two or more plans conflict, note the conflict inline at the first point of divergence and pick one with a short justification — never emit multiple alternative plans in the same section.
+
+When the task text names a feature slug (or the plan plainly spans multiple sessions/subagents), append two final sections to your output: `## PLAN.md` and `## TASKS.md`, containing paste-ready content per the Handoff docs convention in AGENTS.md — PLAN.md: Why / What / Out of scope / Acceptance criteria; TASKS.md: a `- [ ] N. <task>` checklist where every item carries a `  Verify: <exact command>` line, ending with a `## Session log` heading.

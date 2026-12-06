@@ -1,7 +1,6 @@
 {
   "debugLog": false,
   "permissionReviewLog": true,
-  "yoloMode": true,
   "permission": {
     "*": "allow",
     "path": {
