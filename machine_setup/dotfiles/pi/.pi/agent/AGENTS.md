@@ -20,7 +20,7 @@ Anti-patterns: never delegate a one-line fix to `coder`; never do 500-line web r
 
 ## Mode selection
 - Chain (steps passing {previous}) when step N consumes N-1's output; pass plans verbatim between steps — no re-summarizing. Treat a multi-step chain as ONE delegated unit: plan all steps before dispatching, one todo per step (mark completed only when its report returns and is consumed), never interleave inline work between steps.
-- The subagent tool supports two shapes only: single `{ agent, task }` and chain `{ chain: [{ agent, task }] }` (chain steps may embed `{previous}`, substituted with the prior step's final text). There is no parallel/tasks mode — the local llama.cpp backend serves one inference at a time, so concurrent subagents would only queue and thrash. Run independent tasks as separate single/chain calls, strictly one at a time.
+- The subagent tool supports two shapes only: single `{ agent, task }` and chain `{ chain: [{ agent, task }] }` (chain steps may embed `{previous}`, substituted with the prior step's final text; both shapes accept an optional `feature` — see Handoff docs). There is no parallel/tasks mode — the local llama.cpp backend serves one inference at a time, so concurrent subagents would only queue and thrash. Run independent tasks as separate single/chain calls, strictly one at a time.
 - Multiple research questions → ONE researcher call with all questions in its task text (its `queries` array already batches multi-angle search); do not fan out to several researchers.
 
 ## Verification protocol
@@ -49,6 +49,13 @@ Example brief for a `coder` call (spans schema + orchestration across two files,
   Goal — make extensions/subagent/index.ts resolve the child model as frontmatter → SUBAGENT_MODEL → settings default and prove it in its test.
   Constraints — touch only those two files; do not change AGENTS.md or any other extension.
   Done-criteria — `node test.mjs` exits 0, prints "MODEL RESOLUTION" showing the frontmatter value when set, the SUBAGENT_MODEL value when not, and a clear fail-fast error naming the bad source when neither resolves.
+
+## Handoff docs
+For features that span sessions or subagents, maintain version-controlled per-repo docs (OpenSpec-lite; the user commits them):
+- `docs/features/<slug>/PLAN.md` — Why / What / Out of scope / Acceptance criteria (the designer's plan, condensed).
+- `docs/features/<slug>/TASKS.md` — resume checklist, worked top-down; a task is DONE only when its verify command passes. Format: `- [ ] N. <task>` each followed by `  Verify: <exact command>`; the file ends with a `## Session log` section — the subagent tool's `feature` param auto-appends result blocks there.
+- `docs/DECISIONS.md` (repo root docs/) — one line per durable decision: `- D-<n> <date> — <decision>. Rejected: <alt + why>. Deferred: <ids|none>.`
+Archive rule: when every PLAN.md acceptance criterion maps to a checked, verified task, move the folder to `docs/features/archive/YYYY-MM-DD-<slug>/`. `ls docs/features/` is the index — never create a generated index file. On resume, read the feature's PLAN.md + TASKS.md before acting; pass `feature: "docs/features/<slug>"` on delegations so their results land in the session log. In chain mode `feature` goes on EACH chain step (`{ agent, task, feature }`) — a top-level `feature` alongside `chain` is ignored.
 
 ## Guardrails (always)
 - Be concise: communicate directly, omit filler; prefer short explanations with clear rationale.

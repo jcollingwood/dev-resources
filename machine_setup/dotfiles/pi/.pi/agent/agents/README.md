@@ -17,6 +17,9 @@ Routing reference and scaling conventions for humans/future sessions; the live r
 - NEW SPECIALIZED RESEARCHER VARIANTS ARE PROMPT TEMPLATES, NOT AGENTS — e.g. prompts/security-research.md = "researcher, but rubric weighted to CVE/advisory sources, counter-case queries mandatory". A variant that needs different INSTRUCTIONS goes in prompts/; only a genuinely different TOOLSET justifies a new agent file (e.g. an MCP search API).
 - Consolidation cap: ~8 agent files max — beyond that, merge by role family so the routing table doesn't degrade as N grows.
 
+## Optional model pinning
+Agent files MAY pin a dedicated model via `model:` frontmatter (e.g. `model: provider/model-id`). Subagent model resolution order: frontmatter `model:` → `SUBAGENT_MODEL` env var → parent session's default model; an unresolvable explicit pin fails fast rather than silently falling back. No agent pins a model today — everything runs on the default local model; pin per-agent only once experimentation justifies it.
+
 ## Watch triggers
 - Scout agent stays NO unless read-only recon alone exceeds useful context in a repo (>~50 files to map) — then add scout AND its template together.
 - Inline-vs-delegate thresholds in agents.md are deliberate guesses, tune one number at a time after real use.
