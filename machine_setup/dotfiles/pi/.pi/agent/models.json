@@ -23,7 +23,13 @@
         { 
 		"id": "muse-glimmer-30B",
 		"name": "muse-glimmer-30B (remote)",
-		"contextWindow": 100000
+		"contextWindow": 128000
+       	},
+        { 
+		"id": "muse-glimmer-1.5-30B",
+		"name": "muse-glimmer-1.5-30B (remote)",
+		"contextWindow": 128000,
+  		"input": ["text", "image"]
        	},
         { 
 		"id": "gemma-4-12B",
