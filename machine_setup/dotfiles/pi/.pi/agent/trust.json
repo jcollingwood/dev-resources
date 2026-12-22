@@ -1,4 +1,5 @@
 {
-  "/home/joel": false,
+  "/home/joel": true,
+  "/home/joel/workspaces": true,
   "/home/joel/workspaces/sandbox/jc-fantasy": true
 }
